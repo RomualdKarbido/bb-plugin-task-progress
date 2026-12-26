@@ -7,3 +7,5 @@ For complex work, the agent creates a plan and sends the full updated list whene
 Each new or updated step has a title, estimated percentage, a required description, and an optional status: `pending`, `active`, `blocked`, or `done`. Older plans without descriptions remain readable. Only explicitly active steps animate, including at 0%. Reduced-motion preferences disable animations. Plans stored before statuses were introduced continue to work and do not animate until the agent supplies a status. Completion is displayed only when every step is at 100% and is either explicitly done or has no status (for older plans).
 
 Build with `bb plugin build` and reload the installed plugin with `bb plugin reload task-progress`. A new agent session may be needed to pick up updated tool instructions and schema.
+
+In BB's installed plugin settings, choose **Оформление** to switch between the gradient and standard BB styles. The gradient is the default.

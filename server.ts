@@ -8,6 +8,9 @@ export const rpcContract = defineRpcContract({
   get_plan: { input: z.object({ threadId: z.string().min(1) }), output: z.object({ plan: plan.nullable() }) },
 });
 export default function plugin(bb: BbPluginApi) {
+  bb.settings.define({
+    theme: { type: 'select', label: 'Оформление', options: ['gradient', 'standard'], experimental_optionLabels: { gradient: 'Градиент', standard: 'Стандартная BB' }, default: 'gradient' },
+  });
   const key = (threadId: string) => `plan:${threadId}`;
   bb.rpc.register(rpcContract, { get_plan: async ({ threadId }) => ({ plan: (await bb.storage.kv.get<z.infer<typeof plan>>(key(threadId))) ?? null }) });
   bb.agents.registerTool({

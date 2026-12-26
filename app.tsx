@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { definePluginApp, useRpc, useRealtime } from '@get-bb/plugin-sdk/app';
+import { definePluginApp, useRpc, useRealtime, useSettings } from '@get-bb/plugin-sdk/app';
 import type { rpcContract } from './server';
 
 type Plan = { title: string; steps: { title: string; percent: number; description?: string; status?: 'pending' | 'active' | 'blocked' | 'done' }[] };
@@ -18,6 +18,7 @@ function StepRow({ step: s, bar, expanded, onToggle }: { step: Plan['steps'][num
 }
 function Progress({ threadId }: { threadId: string }) {
   const rpc = useRpc<typeof rpcContract>();
+  const { values: settings } = useSettings();
   const [plan, setPlan] = useState<Plan | null>(null);
   const [error, setError] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
@@ -31,8 +32,8 @@ function Progress({ threadId }: { threadId: string }) {
   const overall = complete ? 100 : Math.min(99, average);
   const describedKeys = plan.steps.map((s, i) => s.description ? `${i}:${s.title}` : null).filter((key): key is string => key !== null);
   const allExpanded = describedKeys.length > 0 && describedKeys.every(key => !collapsed.has(key));
-  const bar = (value: number, active = false) => <div className={`tp-track ${active && value === 0 ? 'tp-track-active-empty' : ''}`}><div className={`tp-bar ${active ? 'tp-bar-active' : ''}`} style={{ width: `${value}%`, backgroundColor: value === 100 ? '#55c995' : '#8f9ff8' }} /></div>;
-  return <section className="tp-panel">
+  const bar = (value: number, active = false) => <div className={`tp-track ${active && value === 0 ? 'tp-track-active-empty' : ''}`}><div className={`tp-bar ${active ? 'tp-bar-active' : ''} ${value === 100 ? 'tp-bar-done' : ''}`} style={{ width: `${value}%` }} /></div>;
+  return <section className={`tp-panel ${settings?.theme === 'standard' ? 'tp-standard' : ''}`}>
     <style>{`
       .tp-panel { min-height: 100%; box-sizing: border-box; padding: 20px 16px; font-size: 12px; color: var(--foreground, #eee); }
       .tp-card { border:1px solid color-mix(in srgb, currentColor 12%, transparent); border-radius:12px; overflow:hidden; background:linear-gradient(135deg, color-mix(in srgb, var(--background, #202127) 74%, #7789cf), color-mix(in srgb, var(--background, #202127) 80%, #558b96) 58%, color-mix(in srgb, var(--background, #202127) 84%, #aa8c9c)); }
@@ -44,7 +45,8 @@ function Progress({ threadId }: { threadId: string }) {
       .tp-total-done .tp-icon { margin:0; }
       .tp-heading-actions { display:flex; align-items:center; gap:10px; flex:none; }
       .tp-track { height:5px; border-radius:8px; background:color-mix(in srgb, currentColor 14%, transparent); overflow:hidden; }
-      .tp-bar { height:100%; border-radius:8px; transition:width .3s ease; }
+      .tp-bar { height:100%; border-radius:8px; background-color:#8f9ff8; transition:width .3s ease; }
+      .tp-bar-done { background-color:#55c995; }
       .tp-bar-active { background-image:linear-gradient(100deg, transparent 20%, rgba(255,255,255,.55) 50%, transparent 80%); background-size:200% 100%; animation:task-progress-shimmer 2s linear infinite; }
       .tp-track-active-empty { background-image:linear-gradient(100deg, transparent 20%, rgba(143,159,248,.65) 50%, transparent 80%); background-size:200% 100%; animation:task-progress-shimmer 2s linear infinite; }
       .tp-caption { opacity:.58; margin:9px 0 0; font-size:11px; }
@@ -67,6 +69,14 @@ function Progress({ threadId }: { threadId: string }) {
       .tp-toggle span { width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(45deg) translate(-1px,-1px); }
       .tp-toggle-open span { transform:rotate(225deg) translate(-1px,-1px); }
       .tp-description { margin:9px 0 0; opacity:.72; font-size:11px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
+      .tp-standard .tp-card { background:color-mix(in srgb, currentColor 5%, transparent); }
+      .tp-standard .tp-row, .tp-standard .tp-row-active { background:transparent; }
+      .tp-standard .tp-row + .tp-row { border-top:1px solid color-mix(in srgb, currentColor 10%, transparent); border-radius:0; }
+      .tp-standard .tp-bar { background-color:color-mix(in srgb, currentColor 75%, transparent); }
+      .tp-standard .tp-total, .tp-standard .tp-total-done { color:inherit; }
+      .tp-standard .tp-icon { border-color:currentColor; opacity:.65; }
+      .tp-standard .tp-icon-done { color:inherit; background:transparent; }
+      .tp-standard .tp-track-active-empty { background-image:linear-gradient(100deg, transparent 20%, color-mix(in srgb, currentColor 50%, transparent) 50%, transparent 80%); }
       @keyframes task-progress-pulse { 0%, 100% { opacity:.5; transform:scale(.88); } 50% { opacity:1; transform:scale(1.12); } }
       @keyframes task-progress-shimmer { from { background-position:200% 0; } to { background-position:-200% 0; } }
       @media (prefers-reduced-motion: reduce) { .tp-icon-active, .tp-bar-active, .tp-track-active-empty { animation:none; } .tp-bar-active, .tp-track-active-empty { background-image:none; } .tp-bar { transition:none; } }
