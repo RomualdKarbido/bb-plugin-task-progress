@@ -1,11 +1,11 @@
 ---
 name: task-progress
-description: Show and maintain a task plan with estimated progress in the thread's Progress tab.
+description: Show and maintain a task plan with estimated progress in the thread's Progress tab; use when the user asks for a plan or roadmap.
 ---
 
 The plugin setting `theme` (`Appearance`) selects `gradient` (default) or `standard` BB styling. It can be changed in the installed plugin settings or with `bb plugin config task-progress set theme standard`.
 
-For complex multi-step work, call `task_progress_update` before starting. Send the complete current plan on every update, including a concise description, percentage and status for each step.
+For complex multi-step work, call `task_progress_update` before starting. When the user asks for a plan, a roadmap, or to show or update the plan in the Progress tab, call `task_progress_update` with the complete plan even if execution has not started yet; do not keep a requested plan only in chat. Send the complete current plan on every update, including a concise description, percentage and status for each step.
 
 Use a small number of meaningful milestones, not a step for every command or minor action. During work within a milestone, update the active step's estimated percentage when meaningful progress occurs; avoid updates for every minor action or tiny percentage change. Keep other steps unchanged unless their status, scope or progress actually changes.
 
