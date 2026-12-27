@@ -22,7 +22,7 @@ Clear a plan with the `task_progress_clear` tool or the **Clear** button in the 
 
 ### Incremental updates
 
-A write returns a new revision. The agent copies it into `expectedRevision` on the next patch. For example, to finish one step and start the next in one operation, the agent calls `task_progress_patch` with a payload like this.
+A write returns a new revision. The agent copies it into `expectedRevision` on the next patch. Replacing an existing plan with `task_progress_update` or clearing it with `task_progress_clear` also requires the current `expectedRevision`; only creating the first plan may omit it. For example, to finish one step and start the next in one operation, the agent calls `task_progress_patch` with a payload like this.
 
 ```json
 {

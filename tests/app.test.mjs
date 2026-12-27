@@ -24,9 +24,17 @@ async function setup(t, { delayClear, delivery = 'sent' } = {}) {
   t.after(() => host.harness.lifecycle.dispose());
   host.harness.sdk.stub('threads.send', async () => ({ ok: true, delivery, messageSequence: 1 }));
   const { callAgentTool, callRpc } = host.harness.behavior;
-  const update = (title, steps = [step]) => callAgentTool('task_progress_update', { title, steps }, ctx);
-  const clear = () => callAgentTool('task_progress_clear', {}, ctx);
   const get = () => callRpc('get_plan', ctx);
+  const update = async (title, steps = [step]) => {
+    const current = await get();
+    await callAgentTool('task_progress_update', {
+      title, steps, ...(current.plan ? { expectedRevision: current.plan.revision } : {}),
+    }, ctx);
+  };
+  const clear = async () => {
+    const current = await get();
+    await callAgentTool('task_progress_clear', current.plan ? { expectedRevision: current.plan.revision } : {}, ctx);
+  };
   await update('A');
   const slot = renderSlot(app.tabs[0], ctx, {
     experimental_rpcContract: rpcContract,
@@ -99,14 +107,15 @@ test('a stale clear is refused even when the realtime event was missed', async t
   assert.equal((await get()).plan.title, 'B');
 });
 
-test('an accepted request closes the menu, shows delivery and prevents immediate duplicates', async t => {
+test('an accepted request keeps the menu open, shows delivery and prevents immediate duplicates', async t => {
   const { slot, click, update, refresh } = await setup(t, { delivery: 'queued' });
   await click('Actions for Verify');
   assert.ok(slot.getByRole('menuitem', { name: 'Remove only step and clear plan' }));
   await act(async () => { fireEvent.click(slot.getByRole('menuitem', { name: /Skip step/ })); });
-  assert.equal(slot.queryByRole('menu'), null);
+  assert.ok(slot.getByRole('menu'));
   assert.ok(slot.getByText('Request queued for the agent.'));
   assert.equal(slot.getByRole('button', { name: 'Actions for Verify' }).disabled, true);
+  assert.equal(slot.getByRole('menuitem', { name: /Skip step/ }).disabled, true);
   await click('Actions for Verify');
   assert.equal(slot.inspection.rpcCalls.filter(c => c.method === 'request_plan_change').length, 1);
   await update('A', [{ ...step, status: 'skipped' }]);

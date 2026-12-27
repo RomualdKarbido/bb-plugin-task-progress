@@ -90,8 +90,13 @@ test('clear_plan and task_progress_clear remove the stored plan', async () => {
     assert.deepEqual(await host.harness.behavior.callRpc('get_plan', { threadId: 'thread-1' }), { plan: null });
 
     await host.harness.behavior.callAgentTool('task_progress_update', validPlan, { threadId: 'thread-2' });
+    const { plan: thread2Plan } = await host.harness.behavior.callRpc('get_plan', { threadId: 'thread-2' });
+    await assert.rejects(
+      host.harness.behavior.callAgentTool('task_progress_clear', {}, { threadId: 'thread-2' }),
+      /revision/i,
+    );
     assert.equal(
-      await host.harness.behavior.callAgentTool('task_progress_clear', {}, { threadId: 'thread-2' }),
+      await host.harness.behavior.callAgentTool('task_progress_clear', { expectedRevision: thread2Plan.revision }, { threadId: 'thread-2' }),
       'Task plan cleared.',
     );
     assert.deepEqual(await host.harness.behavior.callRpc('get_plan', { threadId: 'thread-2' }), { plan: null });
@@ -175,7 +180,8 @@ async function actionHost(t) {
   const { callAgentTool, callRpc } = host.harness.behavior;
   const ctx = { threadId: 'thread-1' };
   const publish = async plan => {
-    await callAgentTool('task_progress_update', plan, ctx);
+    const current = (await callRpc('get_plan', ctx)).plan;
+    await callAgentTool('task_progress_update', { ...plan, ...(current ? { expectedRevision: current.revision } : {}) }, ctx);
     return (await callRpc('get_plan', ctx)).plan.revision;
   };
   const change = (revision, action, stepIndex, targetIndex) =>
@@ -247,7 +253,9 @@ test('stale clears and delayed agent actions cannot overwrite a replacement plan
   await callAgentTool('task_progress_update', validPlan, ctx);
   const old = await get();
   const expectedRevision = old.revision;
-  await callAgentTool('task_progress_clear', {}, ctx);
+  await assert.rejects(callAgentTool('task_progress_update', validPlan, ctx), /revision/i);
+  await assert.rejects(callAgentTool('task_progress_clear', {}, ctx), /revision/i);
+  await callAgentTool('task_progress_clear', { expectedRevision }, ctx);
   await callAgentTool('task_progress_update', validPlan, ctx);
   const current = await get();
   assert.notEqual(current.revision, expectedRevision);

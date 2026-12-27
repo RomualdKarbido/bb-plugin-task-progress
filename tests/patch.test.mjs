@@ -118,6 +118,15 @@ test('invalid edits, locked actions and cancellation leave every step and revisi
   assert.deepEqual((await get()).steps[0], { ...original.steps[0], status: 'pending', percent: 0 });
 });
 
+test('full update preserves step identities when only the plan title changes', async t => {
+  const { original, callAgentTool, get } = await setup(t);
+  const steps = original.steps.map(({ id, ...step }) => step);
+  await callAgentTool('task_progress_update', { title: 'Renamed release', steps, expectedRevision: original.revision }, ctx);
+  const saved = await get();
+  assert.equal(saved.title, 'Renamed release');
+  assert.deepEqual(saved.steps.map(step => step.id), original.steps.map(step => step.id));
+});
+
 test('competing patches, stale actions and patches in a different thread cannot overwrite the winner', async t => {
   const { original, patch, get, harness } = await setup(t);
   const edit = percent => [{ action: 'update', step: 1, percent }];

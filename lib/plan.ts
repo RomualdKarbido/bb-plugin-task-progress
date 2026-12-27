@@ -32,7 +32,7 @@ export const snapshotSchema = storedPlanSchema.extend({
 export type Snapshot = z.infer<typeof snapshotSchema>;
 
 export const expectedRevision = z.uuid().nullish().describe(
-  'Check the saved revision before replacing or clearing. Always copy it for a Progress tab request.',
+  'Current plan revision. Required to replace or clear an existing plan; omit only when creating the first plan.',
 );
 
 const updateStepSchema = z.object({

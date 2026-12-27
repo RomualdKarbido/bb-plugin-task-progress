@@ -86,7 +86,7 @@ export default function plugin(bb: BbPluginApi) {
 
   // A soft-deleted thread's plan is no longer reachable from the UI; clean it up.
   bb.events.on('thread.deleted', async ({ thread }) => {
-    await store.clear(thread.id);
+    await store.remove(thread.id);
   });
 
   bb.agents.registerTool({

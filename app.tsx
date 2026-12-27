@@ -257,7 +257,6 @@ function StepRow({
   }, [menuOpen]);
 
   const requestChange = (action: PlanChangeAction) => {
-    setMenuOpen(false);
     onRequestChange(action);
   };
 

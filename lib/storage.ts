@@ -6,7 +6,7 @@ import type { Plan } from './progress.js';
 
 function snapshot(plan: Plan, previous?: Snapshot | null): Snapshot {
   // Prefer an exact match for repeated titles, then reuse IDs for progress updates.
-  const available = previous?.title === plan.title ? [...previous.steps] : [];
+  const available = previous ? [...previous.steps] : [];
   const take = (title: string, description?: string, exact = false) => {
     const index = available.findIndex(s => s.title === title && (!exact || s.description === description));
     return index < 0 ? undefined : available.splice(index, 1)[0].id;
@@ -67,6 +67,9 @@ export function createPlanStore(bb: BbPluginApi) {
     update: (threadId: string, plan: Plan, revision: string | null | undefined, signal: AbortSignal) =>
       run(threadId, async () => {
         const previous = await read(threadId);
+        if (previous && !revision) {
+          throw new Error('The task plan already exists. Read its current revision with task_progress_get and pass expectedRevision to replace it.');
+        }
         if (revision) check(previous, revision);
         return save(threadId, snapshot(plan, previous), signal);
       }),
@@ -77,8 +80,21 @@ export function createPlanStore(bb: BbPluginApi) {
       }),
     clear: (threadId: string, revision?: string | null, signal?: AbortSignal) =>
       run(threadId, async () => {
-        if (revision) check(await read(threadId), revision);
+        const current = await read(threadId);
+        if (current) {
+          if (!revision) {
+            throw new Error('The task plan has a revision. Read its current revision with task_progress_get and pass expectedRevision to clear the plan.');
+          }
+          check(current, revision);
+        } else if (revision) {
+          check(current, revision);
+        }
         if (signal?.aborted) throw new Error('Task plan cleanup was cancelled');
+        await bb.storage.kv.delete(key(threadId));
+        bb.realtime.publish('task-progress-changed', { threadId });
+      }),
+    remove: (threadId: string) =>
+      run(threadId, async () => {
         await bb.storage.kv.delete(key(threadId));
         bb.realtime.publish('task-progress-changed', { threadId });
       }),

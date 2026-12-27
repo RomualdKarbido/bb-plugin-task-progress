@@ -7,7 +7,7 @@ The plugin setting `theme` (`Appearance`) selects `gradient` (default) or `stand
 
 For complex work, create a plan with `task_progress_update` before starting. When the user requests a plan, roadmap or Progress tab update, publish it even if execution has not started yet. Use a full plan with titles, descriptions, percentages and statuses for creation or substantial replacement. Use `task_progress_patch` for incremental edits.
 
-Each write returns a revision. Copy it into `expectedRevision` for the next patch. If you have lost the current revision or step positions, call `task_progress_get` (optionally with `includeDescriptions: true`). For ordinary work after a conflict, read the current plan and reassess which changes are still appropriate. Never replace the plan to bypass a conflict.
+Each write returns a revision. Copy it into `expectedRevision` for the next patch. Replacing an existing plan with `task_progress_update` or clearing it with `task_progress_clear` also requires the current `expectedRevision`; only creating the first plan may omit it. If you have lost the current revision or step positions, call `task_progress_get` (optionally with `includeDescriptions: true`). For ordinary work after a conflict, read the current plan and reassess which changes are still appropriate. Never replace the plan to bypass a conflict.
 
 Send a nonempty `changes` array with only changed fields. Group related changes in one call. Each operation uses one-based positions in the result of the preceding operation. A failed operation rejects the whole batch. For example, to finish step 1 and begin step 2, send the latest revision and these changes.
 
