@@ -104,3 +104,9 @@ test('blocked summary includes the blocker description', () => {
   });
   assert.equal(summary, '50% (0/1 done): Check: 50% blocked — Waiting for CI.');
 });
+
+test('all skipped is distinct from completing a plan', () => {
+  const plan = { title: 'Plan', steps: [{ title: 'Optional', percent: 40, description: 'Omitted', status: 'skipped' }] };
+  assert.deepEqual(getPlanProgress(plan), { complete: false, percent: 0, completedSteps: 0, totalSteps: 0 });
+  assert.equal(buildPlanSummary(plan), 'All steps skipped (1).');
+});

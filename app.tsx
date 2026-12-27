@@ -8,12 +8,21 @@ import {
   useRpc,
   useSettings,
 } from '@get-bb/plugin-sdk/app';
+import {
+  loadExpansionOverrides,
+  pruneExpansionStorage,
+  saveExpansionOverrides,
+  type ExpansionOverrides,
+} from './lib/expansion.js';
+import { useStepDrag } from './lib/useStepDrag.js';
+import type { Snapshot } from './lib/plan.js';
 import type { rpcContract } from './server';
 import {
+  availableActions,
   getPlanProgress,
   getPlanStatusCounts,
   getStepState,
-  type Plan,
+  type PlanChangeAction,
   type PlanStep,
   type StepStatus,
 } from './lib/progress.js';
@@ -32,6 +41,7 @@ const PANEL_STYLES = `
     font-size: 12px; color: var(--foreground, #eee);
   }
   .tp-panel.tp-light {
+    --tp-drag-surface: #fff;
     --tp-accent: #4c5db8;
     --tp-accent-strong: #5b6de0;
     --tp-active: #4352c7;
@@ -79,8 +89,31 @@ const PANEL_STYLES = `
   .tp-chip-skipped { opacity: .55; }
   .tp-chip-pending { opacity: .62; }
   .tp-label { margin: 0; padding: 14px 16px 8px; font-size: 11px; font-weight: 600; opacity: .58; }
-  .tp-list { padding: 0 6px 6px; display: flex; flex-direction: column; gap: 6px; }
+  .tp-list { position: relative; isolation: isolate; padding: 0 6px 6px; display: flex; flex-direction: column; gap: 6px; }
   .tp-row { padding: 12px; border-radius: 8px; background: color-mix(in srgb, currentColor 7%, transparent); transition: background-color .2s ease; }
+  .tp-list-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+  .tp-list-dragging .tp-row { transition: transform .16s ease; }
+  .tp-panel .tp-list-dragging .tp-row-lifted {
+    position: relative; z-index: 1; transition: none; pointer-events: none;
+    background: color-mix(in srgb, var(--background, var(--tp-drag-surface, #202127)) 86%, var(--tp-active));
+    box-shadow: 0 6px 18px #0003, 0 0 0 1px var(--tp-active);
+  }
+  .tp-drop-line { position: absolute; left: 7px; right: 7px; height: 2px; margin-top: -4px; background: var(--tp-active); border-radius: 2px; pointer-events: none; }
+  .tp-drop-line::before { content: ''; position: absolute; top: -2px; left: -1px; border-radius: 50%; width: 6px; height: 6px; background: inherit; }
+  .tp-grip, .tp-grip-lock {
+    display: grid; place-items: center; flex: none; width: 22px; height: 26px; padding: 0; margin: -5px -5px -5px -8px;
+    color: inherit; background: transparent; opacity: .55; border: 0; border-radius: 5px;
+  }
+  .tp-grip {
+    cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  .tp-grip:hover, .tp-grip:focus-visible, .tp-grip[aria-pressed=true] { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent); }
+  .tp-grip:focus-visible { outline: 2px solid var(--tp-active); }
+  .tp-grip:active { cursor: grabbing; }
+  .tp-grip:disabled { cursor: default; opacity: .25; }
+  .tp-list-reorderable .tp-body { margin-left: 44px; }
+  .tp-list-reorderable .tp-row-actions { margin-left: 44px; }
+  .tp-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .tp-row-active { background: color-mix(in srgb, currentColor 11%, transparent); }
   .tp-row-blocked { background: color-mix(in srgb, var(--tp-warn) 10%, transparent); }
   .tp-row-paused { background: color-mix(in srgb, var(--tp-warn) 8%, transparent); }
@@ -132,6 +165,7 @@ const PANEL_STYLES = `
   .tp-inline-error { margin: 0 0 10px; padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--tp-danger) 16%, transparent); font-size: 11px; }
   .tp-retry { padding: 6px 12px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); border-radius: 6px; color: inherit; background: color-mix(in srgb, currentColor 8%, transparent); font-size: 11px; cursor: pointer; }
   .tp-retry:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+  .tp-standard { --tp-active: currentColor; }
   .tp-standard .tp-card { background: color-mix(in srgb, currentColor 5%, transparent); }
   .tp-standard .tp-row, .tp-standard .tp-row-active, .tp-standard .tp-row-blocked, .tp-standard .tp-row-paused, .tp-standard .tp-row-skipped { background: transparent; }
   .tp-standard .tp-row + .tp-row { border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent); border-radius: 0; }
@@ -149,6 +183,8 @@ const PANEL_STYLES = `
   @keyframes task-progress-pulse { 0%, 100% { opacity: .5; transform: scale(.88); } 50% { opacity: 1; transform: scale(1.12); } }
   @keyframes task-progress-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
   @media (pointer: coarse) {
+    .tp-grip, .tp-grip-lock { width: 30px; height: 36px; margin: -10px -8px -10px -10px; }
+    .tp-list-reorderable .tp-body, .tp-list-reorderable .tp-row-actions { margin-left: 47px; }
     .tp-toggle, .tp-icon-btn { width: 36px; height: 36px; margin: -10px -8px -10px 0; }
     .tp-btn { padding: 9px 12px; }
     .tp-action-btn { width: 34px; height: 34px; }
@@ -157,41 +193,11 @@ const PANEL_STYLES = `
   @media (prefers-reduced-motion: reduce) {
     .tp-icon-active, .tp-bar-active, .tp-track-active-empty { animation: none; }
     .tp-bar-active, .tp-track-active-empty { background-image: none; }
-    .tp-bar, .tp-row { transition: none; }
+    .tp-bar, .tp-row, .tp-list-dragging .tp-row { transition: none; }
   }
 `;
 
 type RealtimePayload = { threadId?: unknown } | null;
-type PlanChangeAction = 'skip' | 'remove' | 'move_up' | 'move_down' | 'reopen';
-type ExpansionOverrides = Record<string, boolean>;
-
-const OVERRIDES_PREFIX = 'task-progress:overrides:';
-
-function loadExpansionOverrides(threadId: string): ExpansionOverrides {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(`${OVERRIDES_PREFIX}${threadId}`);
-    if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    const overrides: ExpansionOverrides = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (typeof value === 'boolean') overrides[key] = value;
-    }
-    return overrides;
-  } catch {
-    return {};
-  }
-}
-
-function saveExpansionOverrides(threadId: string, overrides: ExpansionOverrides) {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(`${OVERRIDES_PREFIX}${threadId}`, JSON.stringify(overrides));
-  } catch {
-    // Storage can be unavailable or full; expansion preferences are best-effort.
-  }
-}
 
 function StepRow({
   step: s,
@@ -200,8 +206,9 @@ function StepRow({
   expanded,
   paused,
   busy,
-  canMoveUp,
-  canMoveDown,
+  count,
+  drag,
+  dragDisabled,
   onRequestChange,
   descriptionId,
   onToggle,
@@ -212,13 +219,15 @@ function StepRow({
   expanded: boolean;
   paused: boolean;
   busy: boolean;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
+  count: number;
+  drag: ReturnType<typeof useStepDrag>;
+  dragDisabled: boolean;
   onRequestChange: (action: PlanChangeAction) => void;
   descriptionId: string;
   onToggle: () => void;
 }) {
   const state = getStepState(s);
+  const actions = availableActions(s, count);
   const isPaused = state === 'active' && paused;
   const iconState = isPaused ? 'paused' : state;
   const reopenLabel = state === 'skipped' ? 'Restore step' : state === 'blocked' ? 'Resume step' : 'Reopen step';
@@ -248,14 +257,41 @@ function StepRow({
   }, [menuOpen]);
 
   const requestChange = (action: PlanChangeAction) => {
+    setMenuOpen(false);
     onRequestChange(action);
   };
 
   return (
     <div
-      className={`tp-row ${state === 'active' && !isPaused ? 'tp-row-active' : ''} ${state === 'blocked' ? 'tp-row-blocked' : ''} ${isPaused ? 'tp-row-paused' : ''} ${state === 'skipped' ? 'tp-row-skipped' : ''}`}
+      style={drag.rowStyle(index)}
+      className={`tp-row ${drag.preview?.from === index ? 'tp-row-lifted' : ''} ${state === 'active' && !isPaused ? 'tp-row-active' : ''} ${state === 'blocked' ? 'tp-row-blocked' : ''} ${isPaused ? 'tp-row-paused' : ''} ${state === 'skipped' ? 'tp-row-skipped' : ''}`}
     >
       <div className="tp-row-head">
+        {count > 1 && (actions.move ? (
+          <button
+            type="button"
+            className="tp-grip"
+            title="Drag to reorder · Space to pick up, arrow keys to move, Enter to drop, Esc to cancel"
+            aria-label={`Reorder step ${index + 1}: ${s.title}`}
+            aria-keyshortcuts="Space Enter ArrowUp ArrowDown Home End Escape"
+            disabled={dragDisabled}
+            {...drag.handleProps(index)}
+          >
+            <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor" aria-hidden="true">
+              <circle cx="3.5" cy="3" r="1.25" /><circle cx="8.5" cy="3" r="1.25" />
+              <circle cx="3.5" cy="8" r="1.25" /><circle cx="8.5" cy="8" r="1.25" />
+              <circle cx="3.5" cy="13" r="1.25" /><circle cx="8.5" cy="13" r="1.25" />
+            </svg>
+          </button>
+        ) : (
+          <span className="tp-grip-lock" role="img" aria-label="Completed step, locked" title="Reopen this step to move it">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <path d="M5 7V4.75a3 3 0 0 1 6 0V7" />
+              <rect x="2.75" y="7" width="10.5" height="7.25" rx="1.75" />
+              <path d="M8 10v1.25" strokeLinecap="round" />
+            </svg>
+          </span>
+        ))}
         <span className={`tp-icon tp-icon-${iconState}`} aria-hidden="true">
           {state === 'done' && (
             <svg viewBox="0 0 12 12" fill="none">
@@ -312,37 +348,7 @@ function StepRow({
       </div>
       {menuOpen && (
         <div className="tp-row-actions" id={menuId} ref={menuRef} role="menu" aria-label={`Actions for ${s.title}`}>
-          {canMoveUp && state !== 'done' && (
-            <button
-              type="button"
-              role="menuitem"
-              className="tp-action-btn"
-              aria-label="Move step up"
-              title="Move step up"
-              onClick={() => requestChange('move_up')}
-              disabled={busy}
-            >
-              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-          )}
-          {canMoveDown && state !== 'done' && (
-            <button
-              type="button"
-              role="menuitem"
-              className="tp-action-btn"
-              aria-label="Move step down"
-              title="Move step down"
-              onClick={() => requestChange('move_down')}
-              disabled={busy}
-            >
-              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M8 3.5v9M4.5 9 8 12.5 11.5 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-          )}
-          {(state === 'done' || state === 'blocked' || state === 'skipped') && (
+          {actions.reopen && (
             <button
               type="button"
               role="menuitem"
@@ -363,7 +369,7 @@ function StepRow({
               )}
             </button>
           )}
-          {state !== 'done' && state !== 'skipped' && (
+          {actions.skip && (
             <button
               type="button"
               role="menuitem"
@@ -373,18 +379,19 @@ function StepRow({
               onClick={() => requestChange('skip')}
               disabled={busy}
             >
-              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M4.5 4.5 10 8l-5.5 3.5v-7ZM11.8 4v8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <circle cx="8" cy="8" r="5.5" />
+                <path d="M4.1 4.1 11.9 11.9" />
               </svg>
             </button>
           )}
-          {state !== 'done' && (
+          {actions.remove && (
             <button
               type="button"
               role="menuitem"
               className="tp-action-btn tp-action-btn-danger"
-              aria-label="Remove step from plan"
-              title="Remove step from plan"
+              aria-label={count === 1 ? "Remove only step and clear plan" : "Remove step from plan"}
+              title={count === 1 ? "Remove only step and clear plan" : "Remove step from plan"}
               onClick={() => requestChange('remove')}
               disabled={busy}
             >
@@ -408,6 +415,10 @@ function StepRow({
 }
 
 function Progress({ threadId }: { threadId: string }) {
+  return <ThreadProgress key={threadId} threadId={threadId} />;
+}
+
+function ThreadProgress({ threadId }: { threadId: string }) {
   const rpc = useRpc<typeof rpcContract>();
   const { values: settings } = useSettings();
   const { mode } = experimental_useCodeTheme();
@@ -422,18 +433,18 @@ function Progress({ threadId }: { threadId: string }) {
     displayStatus !== 'starting' &&
     displayStatus !== 'provisioning' &&
     displayStatus !== 'waiting-for-host';
-  const [plan, setPlan] = useState<Plan | null>(null);
+  const [plan, setPlan] = useState<Snapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [overrides, setOverrides] = useState<ExpansionOverrides>(() => loadExpansionOverrides(threadId));
-  const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmClear, setConfirmClear] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
-  const [changeBusyKey, setChangeBusyKey] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [pendingMove, setPendingMove] = useState<{ revision: string; from: number; to: number } | null>(null);
+  const [sending, setSending] = useState(false);
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string; revision?: string; index?: number } | null>(null);
   const requestIdRef = useRef(0);
   const previousConnectionRef = useRef(connectionState);
-  const threadIdRef = useRef(threadId);
-  threadIdRef.current = threadId;
+  const mounted = useRef(false);
   const baseId = useId();
 
   const load = useCallback(
@@ -444,6 +455,10 @@ function Progress({ threadId }: { threadId: string }) {
         r => {
           if (requestId !== requestIdRef.current) return;
           setPlan(r.plan);
+          setPendingMove(previous => previous?.revision === r.plan?.revision ? previous : null);
+          if (!r.plan) setOverrides({});
+          setNotice(previous => previous?.kind === 'ok' && previous.revision !== r.plan?.revision ? null : previous);
+          setConfirmClear(previous => previous === r.plan?.revision ? previous : null);
           setError('');
           setLoading(false);
         },
@@ -458,24 +473,23 @@ function Progress({ threadId }: { threadId: string }) {
   );
 
   useEffect(() => {
-    setPlan(null);
-    setError('');
-    setLoading(true);
-    setOverrides(loadExpansionOverrides(threadId));
-    setConfirmClear(false);
-    setClearing(false);
-    setChangeBusyKey(null);
-    setNotice(null);
+    mounted.current = true;
+    pruneExpansionStorage();
     load(true);
     return () => {
+      mounted.current = false;
       requestIdRef.current += 1;
     };
-  }, [load, threadId]);
+  }, [load]);
+
+  useEffect(() => {
+    if (!loading && !error) saveExpansionOverrides(threadId, plan, overrides);
+  }, [threadId, plan, overrides, loading, error]);
 
   useEffect(() => {
     const previous = previousConnectionRef.current;
     previousConnectionRef.current = connectionState;
-    if (previous === 'reconnecting' && connectionState === 'connected') load();
+    if (previous !== 'connected' && connectionState === 'connected') load();
   }, [connectionState, load]);
 
   useEffect(() => {
@@ -494,63 +508,65 @@ function Progress({ threadId }: { threadId: string }) {
     load(plan === null);
   }, [load, plan]);
 
-  const updateOverrides = useCallback(
-    (updater: (previous: ExpansionOverrides) => ExpansionOverrides) => {
-      setOverrides(previous => {
-        const next = updater(previous);
-        saveExpansionOverrides(threadId, next);
-        return next;
-      });
-    },
-    [threadId],
-  );
-
   const clearPlan = useCallback(() => {
-    if (clearing) return;
+    if (clearing || !confirmClear || plan?.revision !== confirmClear) return;
     setClearing(true);
-    rpc.call('clear_plan', { threadId }).then(
+    rpc.call('clear_plan', { threadId, revision: confirmClear }).then(
       () => {
-        if (threadIdRef.current !== threadId) return;
-        requestIdRef.current += 1;
-        setPlan(null);
-        setLoading(false);
-        setOverrides({});
-        saveExpansionOverrides(threadId, {});
-        setError('');
-        setConfirmClear(false);
+        if (!mounted.current) return;
+        setConfirmClear(null);
+        load();
       },
       () => {
-        if (threadIdRef.current !== threadId) return;
-        setConfirmClear(false);
-        setError('Failed to clear plan');
+        if (!mounted.current) return;
+        setConfirmClear(null);
+        setNotice({ kind: 'error', text: 'Could not clear this version of the plan. Refreshing…' });
+        load();
       },
     ).finally(() => {
-      if (threadIdRef.current === threadId) setClearing(false);
+      if (mounted.current) setClearing(false);
     });
-  }, [clearing, rpc, threadId]);
+  }, [clearing, confirmClear, plan, load, rpc, threadId]);
 
-  const requestPlanChange = useCallback(
-    (action: PlanChangeAction, stepIndex: number, stepTitle: string) => {
-      if (changeBusyKey) return;
-      const key = `${stepIndex}:${stepTitle}`;
-      setChangeBusyKey(key);
-      setNotice(null);
-      rpc.call('request_plan_change', { threadId, action, stepIndex, stepTitle }).then(
-        () => {
-          // The plan changes only when the agent calls task_progress_update.
-        },
-        (reason: unknown) => {
-          if (threadIdRef.current !== threadId) return;
-          const message = reason instanceof Error && reason.message ? reason.message : 'Failed to send the instruction to the agent.';
-          setNotice({ kind: 'error', text: message });
-        },
-      ).finally(() => {
-        if (threadIdRef.current === threadId) setChangeBusyKey(previous => (previous === key ? null : previous));
+  useEffect(() => {
+    if (!pendingMove || sending) return;
+    const timeout = window.setTimeout(() => {
+      setPendingMove(null);
+      setNotice({ kind: 'error', text: 'Move not confirmed yet. Refreshing the saved order…' });
+      load();
+    }, 15000);
+    return () => window.clearTimeout(timeout);
+  }, [pendingMove, sending, load]);
+
+  const requestPlanChange = async (action: PlanChangeAction, stepIndex: number, targetIndex?: number) => {
+    if (sending || clearing || pendingMove || !plan) return;
+    if (targetIndex !== undefined) setPendingMove({ revision: plan.revision, from: stepIndex, to: targetIndex });
+    setSending(true);
+    setNotice(null);
+    const revision = plan.revision;
+    try {
+      const result = await rpc.call('request_plan_change', {
+        threadId, revision, action, stepIndex, ...(targetIndex === undefined ? {} : { targetIndex }),
       });
-    },
-    [changeBusyKey, rpc, threadId],
-  );
+      if (!mounted.current) return;
+      setNotice({
+        kind: 'ok', revision, index: stepIndex,
+        text: result.delivery === 'queued' ? 'Request queued for the agent.' : 'Request sent to the agent.',
+      });
+    } catch (reason) {
+      if (!mounted.current) return;
+      setPendingMove(null);
+      const message = reason instanceof Error && reason.message ? reason.message : 'Failed to send the instruction to the agent.';
+      setNotice({ kind: 'error', text: message });
+      load();
+    } finally {
+      if (mounted.current) setSending(false);
+    }
+  };
 
+  const drag = useStepDrag(plan?.revision, (from, to) => requestPlanChange('move', from, to));
+  const pending = plan && pendingMove?.revision === plan.revision ? pendingMove : null;
+  const locked = sending || clearing || !!pending;
   const panelClass = `tp-panel ${settings?.theme === 'standard' ? 'tp-standard' : ''} ${mode === 'light' ? 'tp-light' : ''}`;
 
   if (!plan) {
@@ -577,19 +593,19 @@ function Progress({ threadId }: { threadId: string }) {
     );
   }
 
+  const displayedSteps = [...plan.steps];
+  if (pending) {
+    displayedSteps.splice(pending.from, 1);
+    displayedSteps.splice(pending.to, 0, plan.steps[pending.from]);
+  }
   const progress = getPlanProgress(plan);
   const statusCounts = getPlanStatusCounts(plan);
   const summaryStatuses: StepStatus[] = ['done', 'active', 'blocked', 'pending', 'skipped'];
-  const occurrences = new Map<string, number>();
-  const stepKeys = plan.steps.map(s => {
-    const occurrence = occurrences.get(s.title) ?? 0;
-    occurrences.set(s.title, occurrence + 1);
-    return `${s.title}#${occurrence}`;
-  });
+  const allSkipped = progress.totalSteps === 0;
   const described = plan.steps
     .map((s, i) => {
       if (!s.description) return null;
-      const key = stepKeys[i]!;
+      const key = s.id;
       const blocked = getStepState(s) === 'blocked';
       return {
         key,
@@ -629,7 +645,7 @@ function Progress({ threadId }: { threadId: string }) {
           </button>
         </div>
       )}
-      {notice && (
+      {notice && !pending && (notice.kind === 'error' || notice.revision === plan.revision) && (
         <div className={`tp-notice ${notice.kind === 'error' ? 'tp-notice-error' : ''}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
           {notice.text}
         </div>
@@ -639,20 +655,22 @@ function Progress({ threadId }: { threadId: string }) {
           <div className="tp-heading">
             <strong className="tp-title">{plan.title}</strong>
             <div className="tp-heading-actions">
-              <strong
-                className={`tp-total ${progress.complete ? 'tp-total-done' : ''}`}
-                aria-label={progress.complete ? 'Plan complete' : undefined}
-              >
-                {progress.complete ? (
-                  <span className="tp-icon tp-icon-done" aria-hidden="true">
-                    <svg viewBox="0 0 12 12" fill="none">
-                      <path d="M2.5 6.1 4.8 8.3 9.5 3.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </span>
-                ) : (
-                  `${progress.percent}%`
-                )}
-              </strong>
+              {!allSkipped && (
+                <strong
+                  className={`tp-total ${progress.complete ? 'tp-total-done' : ''}`}
+                  aria-label={progress.complete ? 'Plan complete' : undefined}
+                >
+                  {progress.complete ? (
+                    <span className="tp-icon tp-icon-done" aria-hidden="true">
+                      <svg viewBox="0 0 12 12" fill="none">
+                        <path d="M2.5 6.1 4.8 8.3 9.5 3.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </span>
+                  ) : (
+                    `${progress.percent}%`
+                  )}
+                </strong>
+              )}
               {collapsible.length > 0 && (
                 <button
                   type="button"
@@ -662,7 +680,7 @@ function Progress({ threadId }: { threadId: string }) {
                   aria-expanded={allExpanded}
                   aria-controls={collapsible.map(entry => entry.id).join(' ')}
                   onClick={() =>
-                    updateOverrides(previous => {
+                    setOverrides(previous => {
                       const next = { ...previous };
                       for (const entry of collapsible) next[entry.key] = !allExpanded;
                       return next;
@@ -675,8 +693,8 @@ function Progress({ threadId }: { threadId: string }) {
               <button
                 type="button"
                 className="tp-icon-btn tp-icon-btn-danger"
-                onClick={() => setConfirmClear(true)}
-                disabled={clearing}
+                onClick={() => setConfirmClear(plan.revision)}
+                disabled={locked || !!drag.preview}
                 aria-label="Clear plan"
                 title="Clear plan"
               >
@@ -686,11 +704,13 @@ function Progress({ threadId }: { threadId: string }) {
               </button>
             </div>
           </div>
-          {bar(progress.percent, progress.complete ? 'done' : undefined, false, 'Plan progress')}
+          {!allSkipped && bar(progress.percent, progress.complete ? 'done' : undefined, false, 'Plan progress')}
           <div className="tp-summary" aria-live="polite">
             <p className="tp-caption">
-              {progress.completedSteps} / {progress.totalSteps} completed
-              {statusCounts.skipped > 0 ? ` · ${statusCounts.skipped} skipped` : ''}
+              {pending
+                ? `Preview · ${pending.from + 1} → ${pending.to + 1} · Awaiting agent`
+                : allSkipped ? 'All steps skipped' : `${progress.completedSteps} / ${progress.totalSteps} completed`}
+              {!pending && !allSkipped && statusCounts.skipped > 0 ? ` · ${statusCounts.skipped} skipped` : ''}
             </p>
             <div className="tp-chips">
               {summaryStatuses
@@ -707,30 +727,38 @@ function Progress({ threadId }: { threadId: string }) {
             </div>
           </div>
         </header>
-        {confirmClear && (
+        {confirmClear === plan.revision && (
           <div
             className="tp-confirm"
             role="alertdialog"
             aria-label="Clear plan confirmation"
             onKeyDown={event => {
-              if (event.key === 'Escape' && !clearing) setConfirmClear(false);
+              if (event.key === 'Escape' && !clearing) setConfirmClear(null);
             }}
           >
             <span>Clear this plan?</span>
             <div className="tp-confirm-actions">
-              <button type="button" className="tp-btn" onClick={() => setConfirmClear(false)} disabled={clearing} autoFocus>
+              <button type="button" className="tp-btn" onClick={() => setConfirmClear(null)} disabled={clearing} autoFocus>
                 Cancel
               </button>
-              <button type="button" className="tp-btn tp-btn-danger" onClick={clearPlan} disabled={clearing}>
+              <button type="button" className="tp-btn tp-btn-danger" onClick={clearPlan} disabled={locked || !!drag.preview}>
                 {clearing ? 'Clearing…' : 'Clear'}
               </button>
             </div>
           </div>
         )}
         <p className="tp-label">Tasks</p>
-        <div className="tp-list">
-          {plan.steps.map((s, i) => {
-            const key = stepKeys[i]!;
+        <span className="tp-sr-only" role="status">
+          {drag.preview && `Moving step ${drag.preview.from + 1} to position ${drag.preview.to + 1} of ${plan.steps.length}`}
+        </span>
+        <div
+          ref={drag.listRef}
+          className={`tp-list ${plan.steps.length > 1 ? 'tp-list-reorderable' : ''} ${drag.preview ? 'tp-list-dragging' : ''}`}
+        >
+          {drag.preview && <div className="tp-drop-line" style={{ top: drag.preview.slot }} />}
+          {displayedSteps.map((s, i) => {
+            const key = s.id;
+            const busy = locked || (notice?.kind === 'ok' && notice.revision === plan.revision && notice.index === i);
             const entry = describedByKey.get(key);
             const expanded = entry?.expanded ?? false;
             return (
@@ -741,12 +769,13 @@ function Progress({ threadId }: { threadId: string }) {
                 bar={bar}
                 expanded={expanded}
                 paused={workPaused}
-                busy={changeBusyKey !== null}
-                canMoveUp={i > 0}
-                canMoveDown={i < plan.steps.length - 1}
-                onRequestChange={action => requestPlanChange(action, i, s.title)}
+                drag={drag}
+                dragDisabled={busy || !!confirmClear}
+                busy={busy || !!drag.preview}
+                count={plan.steps.length}
+                onRequestChange={action => requestPlanChange(action, i)}
                 descriptionId={`${baseId}-desc-${i}`}
-                onToggle={() => updateOverrides(previous => ({ ...previous, [key]: !expanded }))}
+                onToggle={() => setOverrides(previous => ({ ...previous, [key]: !expanded }))}
               />
             );
           })}

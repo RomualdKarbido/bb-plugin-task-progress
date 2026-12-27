@@ -11,7 +11,7 @@ This test task covers the full lifecycle of the **Progress** tab: plan creation,
 ## Agent prompt
 
 ```text
-Build a small learning project in test-sandbox/progress-demo: a JavaScript (ESM) slugify(text) function, a short CLI, and tests using node:test. Work in stages and keep the plan updated with task_progress_update.
+Build a small learning project in test-sandbox/progress-demo: a JavaScript (ESM) slugify(text) function, a short CLI, and tests using node:test. Create the plan with task_progress_update and use task_progress_patch for subsequent changes. Copy the revision returned from each write.
 
 1. Before starting, create a 4-step plan: "Implement slugify", "Tests", "CLI check", "Documentation". Every step must have a description and status. The first step is active 0%, the rest are pending 0%.
 2. Implement slugify. Then update the plan: first step done 100%, second step active 50% with a description of what is already done.
@@ -27,7 +27,7 @@ Build a small learning project in test-sandbox/progress-demo: a JavaScript (ESM)
 |---|--------|----------------------------------|
 | 1 | New thread, no plan yet | Empty state: "Your plan will appear here when the agent starts a complex task." |
 | 2 | Agent created the plan | Plan title, 4 tasks, the first step's `active` icon pulses at `0%`, overall progress `0%`, `0 / 4 completed`. All descriptions are expanded by default; collapsing a step is remembered for this thread. Header shows status summary chips. |
-| 3 | After implementing `slugify` | First step has a checkmark at `100%`, second is `active 50%`, overall progress is `38%` (average of `100+50+0+0`), `1 / 4 completed`. The update appears without reloading the tab. |
+| 3 | After implementing `slugify` | First step has a lock in place of its drag handle and a checkmark at `100%`, second is `active 50%`, overall progress is `38%` (average of `100+50+0+0`), `1 / 4 completed`. The update appears without reloading the tab. |
 | 4 | Agent paused before CLI | Third step has an orange icon and the prefix "Blocked:", status `blocked 0%`, its description contains "Waiting for user confirmation". The blocked row is tinted orange, and its description is always expanded and cannot be collapsed. Overall progress is `50%`, `2 / 4 completed`. Summary shows `2 done · 1 blocked · 1 pending`; no step is active. |
 | 5 | Send the agent: `confirmed` | The blocker clears, the third step becomes `active`, then `done 100%`; overall progress rises, `3 / 4 completed`. |
 | 6 | Agent finished documentation | All steps `done 100%`, header shows the "Plan complete" checkmark, overall progress `100%`, `4 / 4 completed`. |
@@ -43,8 +43,21 @@ Build a small learning project in test-sandbox/progress-demo: a JavaScript (ESM)
 
 - **Realtime:** keep the **Progress** tab open in split view and ask the agent to update the plan several times — changes should appear without switching threads.
 - **Validation:** if the agent sends `done` at `40%`, `active` at `100%`, `pending` at `20%`, or `skipped` at `100%`, the tool call must be rejected by the schema and the plan must remain unchanged.
-- **Step actions:** open the `⋯` menu on a step and choose **Move up** or **Reopen step** — the instruction should appear in the chat, and the plan should update after the agent calls `task_progress_update`. **Skip step** should ask the agent to mark the step `skipped` and keep it in the plan; **Remove step** should ask the agent to remove it completely.
+- **Step actions:** open the `⋯` menu on a step and choose **Reopen step** on a completed step — the instruction should appear in the chat, and the plan should update after the agent calls `task_progress_patch`. **Skip step** should ask the agent to mark the step `skipped` and keep it in the plan; **Remove step** should ask the agent to remove it completely.
 - **Multiple plans:** create plans in two different threads — they must not overwrite each other.
 - **Load failure:** temporarily stop the BB server and open the **Progress** tab; "Failed to load plan" should appear with a **Retry** button. After starting the server, the button should load the plan.
+
+## Regression scenarios
+
+- Check the tool log for a single patch that finishes one step and starts another. Confirm that no unchanged steps appear in the arguments.
+- Try a patch containing a valid edit followed by an invalid one. Verify that neither the plan nor its revision changes.
+
+- Open Clear, then update the plan from another window. Verify the prompt closes. A stale confirmation must leave the new plan intact.
+- Drag the third of three identically titled steps to the first position. Verify one request with source 3, final position 1 and the current revision. Check the preview and the agent's confirmed order.
+- Drag near the bottom of a long list and check auto-scroll. Press Escape or release outside the panel. Verify no request is sent. Repeat with a plan update during the drag.
+- Focus the grip, press Space, then End and Enter. Verify a single request to move to the last position. Check that completed steps have no grip.
+- Remove the only pending step and check that the agent calls `task_progress_clear` with the supplied revision.
+- Skip all steps and check for **All steps skipped** without a completion mark or overall percentage.
+- Collapse a description, clear the plan through the agent, and recreate it with the same titles. Descriptions should start expanded.
 
 Delete `test-sandbox/` after testing — it is listed in `.gitignore`.
