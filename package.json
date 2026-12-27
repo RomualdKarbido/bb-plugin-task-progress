@@ -6,7 +6,16 @@
     "url": "https://github.com/RomualdKarbido/bb-plugin-task-progress.git"
   },
   "type": "module",
-  "files": ["dist", "app.tsx", "server.ts", "lib", "skills", "README.md", "PLUGIN_OVERVIEW.md"],
+  "files": [
+    "dist",
+    "app.tsx",
+    "server.ts",
+    "lib",
+    "skills",
+    "README.md",
+    "PLUGIN_OVERVIEW.md",
+    "screenshots"
+  ],
   "keywords": [
     "bb-plugin",
     "progress",
@@ -26,7 +35,10 @@
     "app": "./app.tsx"
   },
   "bbMarketplace": {
-    "category": "tasks-and-workflows"
+    "category": "tasks-and-workflows",
+    "screenshots": [
+      "./screenshots/overview.png"
+    ]
   },
   "scripts": {
     "build": "bb plugin build",
