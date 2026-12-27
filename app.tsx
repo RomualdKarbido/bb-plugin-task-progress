@@ -122,7 +122,8 @@ const PANEL_STYLES = `
   .tp-row-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
   .tp-icon { flex: none; width: 15px; height: 15px; border: 2px solid var(--tp-danger); border-radius: 50%; box-sizing: border-box; margin-top: 1px; }
   .tp-icon-active { border-color: var(--tp-active); animation: task-progress-pulse 1.8s ease-in-out infinite; }
-  .tp-icon-blocked { border-color: var(--tp-warn); }
+  .tp-icon-blocked { display: flex; align-items: center; justify-content: center; border-color: var(--tp-warn); color: var(--tp-warn); }
+  .tp-icon-blocked svg { width: 10px; height: 10px; }
   .tp-icon-paused { display: flex; align-items: center; justify-content: center; border-color: var(--tp-warn); color: var(--tp-warn); }
   .tp-icon-paused svg { width: 10px; height: 10px; }
   .tp-icon-skipped { display: flex; align-items: center; justify-content: center; border-color: color-mix(in srgb, currentColor 35%, transparent); color: inherit; opacity: .55; }
@@ -277,6 +278,11 @@ function StepRow({
           {isPaused && (
             <svg viewBox="0 0 12 12" fill="none">
               <path d="M4.1 3.1v5.8M7.9 3.1v5.8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+            </svg>
+          )}
+          {state === 'blocked' && (
+            <svg viewBox="0 0 12 12" fill="none">
+              <path d="M3.3 3.3 8.7 8.7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
           )}
           {state === 'skipped' && (
