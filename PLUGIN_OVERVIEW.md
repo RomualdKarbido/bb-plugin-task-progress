@@ -1,5 +1,5 @@
-Track a task plan beside the conversation in the thread's **Прогресс** tab.
+Track the agent's task plan and progress beside the conversation in the **Progress** tab.
 
-Agents create and update a plan with `task_progress_update`. Each new or updated step includes a description and estimated percentage, and can have a status. Steps actively being worked on are animated; the animation respects reduced-motion preferences. Existing plans without descriptions or statuses remain readable.
+Agents create and update a plan with `task_progress_update`. Each step includes a description, an estimated percentage and a status; the status must match the percentage (`pending` — `0%`, `active`/`blocked`/`skipped` — `0–99%`, `done` — `100%`). Skipped steps stay visible in the plan but are excluded from progress and completion. Steps actively being worked on animate and respect `prefers-reduced-motion`. Existing plans without descriptions or statuses remain readable.
 
-Plans are stored per thread. They are managed by the agent and do not automatically synchronize with Checklist.
+Plans are stored per thread and are removed when the thread is deleted or through `task_progress_clear` / the **Clear** button. They are managed by the agent and do not automatically synchronize with Checklist.
