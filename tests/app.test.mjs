@@ -126,6 +126,27 @@ test('an accepted request keeps the menu open, shows delivery and prevents immed
   assert.equal(slot.getByRole('button', { name: 'Actions for Verify' }).disabled, false);
 });
 
+test('opening another step menu switches the open menu without layout race', async t => {
+  const { slot, click, update, refresh } = await setup(t);
+  await update('Two steps', [step, { ...step, title: 'Second', description: 'Second description' }]);
+  await refresh();
+  await click('Actions for Verify');
+  assert.ok(slot.getByRole('menu', { name: 'Actions for Verify' }));
+  await click('Actions for Second');
+  assert.equal(slot.getAllByRole('menu').length, 1);
+  assert.ok(slot.getByRole('menu', { name: 'Actions for Second' }));
+});
+
+test('clicking outside closes the open step menu', async t => {
+  const { slot, click } = await setup(t);
+  await click('Actions for Verify');
+  assert.ok(slot.getByRole('menu'));
+  await act(async () => {
+    fireEvent.click(slot.container.querySelector('.tp-title'));
+  });
+  assert.equal(slot.queryByRole('menu'), null);
+});
+
 test('completed rows replace the grip with a lock and retain the status checkmark', async t => {
   const { slot, update, refresh, click, get } = await setup(t);
   const done = { ...step, status: 'done', percent: 100 };

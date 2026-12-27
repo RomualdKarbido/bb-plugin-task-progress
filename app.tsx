@@ -209,6 +209,8 @@ function StepRow({
   count,
   drag,
   dragDisabled,
+  menuOpen,
+  onToggleMenu,
   onRequestChange,
   descriptionId,
   onToggle,
@@ -222,6 +224,8 @@ function StepRow({
   count: number;
   drag: ReturnType<typeof useStepDrag>;
   dragDisabled: boolean;
+  menuOpen: boolean;
+  onToggleMenu: () => void;
   onRequestChange: (action: PlanChangeAction) => void;
   descriptionId: string;
   onToggle: () => void;
@@ -231,34 +235,7 @@ function StepRow({
   const isPaused = state === 'active' && paused;
   const iconState = isPaused ? 'paused' : state;
   const reopenLabel = state === 'skipped' ? 'Restore step' : state === 'blocked' ? 'Resume step' : 'Reopen step';
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const menuId = `${descriptionId}-actions`;
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (menuRef.current?.contains(target) || menuButtonRef.current?.contains(target)) return;
-      setMenuOpen(false);
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setMenuOpen(false);
-      menuButtonRef.current?.focus();
-    };
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [menuOpen]);
-
-  const requestChange = (action: PlanChangeAction) => {
-    onRequestChange(action);
-  };
 
   return (
     <div
@@ -314,16 +291,16 @@ function StepRow({
         </span>
         <span className="tp-percent">{s.percent}%</span>
         <button
-          ref={menuButtonRef}
           type="button"
           className="tp-icon-btn tp-menu-btn"
+          data-tp-menu-button=""
           aria-label={`Actions for ${s.title}`}
           title="Step actions"
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           aria-controls={menuOpen ? menuId : undefined}
           disabled={busy}
-          onClick={() => setMenuOpen(open => !open)}
+          onClick={onToggleMenu}
         >
           <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
             <circle cx="3.2" cy="8" r="1.1" />
@@ -346,7 +323,7 @@ function StepRow({
         )}
       </div>
       {menuOpen && (
-        <div className="tp-row-actions" id={menuId} ref={menuRef} role="menu" aria-label={`Actions for ${s.title}`}>
+        <div className="tp-row-actions" id={menuId} data-tp-menu="" role="menu" aria-label={`Actions for ${s.title}`}>
           {actions.reopen && (
             <button
               type="button"
@@ -354,7 +331,7 @@ function StepRow({
               className="tp-action-btn"
               aria-label={reopenLabel}
               title={reopenLabel}
-              onClick={() => requestChange('reopen')}
+              onClick={() => onRequestChange('reopen')}
               disabled={busy}
             >
               {state === 'blocked' ? (
@@ -375,7 +352,7 @@ function StepRow({
               className="tp-action-btn"
               aria-label="Skip step (keep in plan)"
               title="Skip step (keep in plan)"
-              onClick={() => requestChange('skip')}
+              onClick={() => onRequestChange('skip')}
               disabled={busy}
             >
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
@@ -391,7 +368,7 @@ function StepRow({
               className="tp-action-btn tp-action-btn-danger"
               aria-label={count === 1 ? "Remove only step and clear plan" : "Remove step from plan"}
               title={count === 1 ? "Remove only step and clear plan" : "Remove step from plan"}
-              onClick={() => requestChange('remove')}
+              onClick={() => onRequestChange('remove')}
               disabled={busy}
             >
               <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -439,6 +416,7 @@ function ThreadProgress({ threadId }: { threadId: string }) {
   const [confirmClear, setConfirmClear] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
   const [pendingMove, setPendingMove] = useState<{ revision: string; from: number; to: number } | null>(null);
+  const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string; revision?: string; index?: number } | null>(null);
   const requestIdRef = useRef(0);
@@ -496,6 +474,30 @@ function ThreadProgress({ threadId }: { threadId: string }) {
     const timeout = window.setTimeout(() => setNotice(null), 5000);
     return () => window.clearTimeout(timeout);
   }, [notice]);
+
+  useEffect(() => {
+    if (openMenuKey && !plan?.steps.some(step => step.id === openMenuKey)) setOpenMenuKey(null);
+  }, [plan, openMenuKey]);
+
+  useEffect(() => {
+    if (!openMenuKey) return;
+    const handleClick = (event: MouseEvent) => {
+      const target = event.target as { closest?: (selector: string) => unknown } | null;
+      if (target?.closest?.('[data-tp-menu], [data-tp-menu-button]')) return;
+      setOpenMenuKey(null);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      document.querySelector<HTMLButtonElement>('[data-tp-menu-button][aria-expanded="true"]')?.focus();
+      setOpenMenuKey(null);
+    };
+    document.addEventListener('click', handleClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('click', handleClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openMenuKey]);
 
   useRealtime('task-progress-changed', payload => {
     const data = payload as RealtimePayload;
@@ -772,6 +774,8 @@ function ThreadProgress({ threadId }: { threadId: string }) {
                 dragDisabled={busy || !!confirmClear}
                 busy={busy || !!drag.preview}
                 count={plan.steps.length}
+                menuOpen={openMenuKey === s.id}
+                onToggleMenu={() => setOpenMenuKey(open => (open === s.id ? null : s.id))}
                 onRequestChange={action => requestPlanChange(action, i)}
                 descriptionId={`${baseId}-desc-${i}`}
                 onToggle={() => setOverrides(previous => ({ ...previous, [key]: !expanded }))}
